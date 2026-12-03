@@ -15,8 +15,8 @@ FabricMirror mirrors an unlocked iPhone or iPad (screen and audio) over USB on W
 Testers do **not** need Rust, Visual Studio, PowerShell knowledge, or manual driver tools.
 
 1. **Request permission** from the maintainer before downloading or running a release build ([License](#license)).
-2. Download **`FabricMirror-v0.1.0-windows-x64-testing-installer.zip`** from the [GitHub Releases](https://github.com/fabricnp/FabricMirror/releases) page and extract the entire ZIP folder.
-   - Verify the ZIP checksum against the release `SHA256SUMS.txt` if desired.
+2. Download **[FabricMirror-v0.1.0-windows-x64-testing-installer.zip](https://github.com/fabricnp/FabricMirror/releases/latest/download/FabricMirror-v0.1.0-windows-x64-testing-installer.zip)** from the [Latest Release](https://github.com/fabricnp/FabricMirror/releases/latest) (or [all releases](https://github.com/fabricnp/FabricMirror/releases)) and extract the entire ZIP folder.
+   - Verify the ZIP checksum against [SHA256SUMS.txt](https://github.com/fabricnp/FabricMirror/releases/latest/download/SHA256SUMS.txt) if desired.
    - Everything required is inside the package: `FabricMirror-Setup-x64.exe` (with the app, `libusb0.dll`, `wdi-simple.exe`, third-party notices/sources, and `LICENSE`) plus `START-HERE.txt`.
 3. Double-click **`FabricMirror-Setup-x64.exe`** and click **Install**.
    - If Windows SmartScreen warns on an unsigned testing build, select **More info → Run anyway**.
