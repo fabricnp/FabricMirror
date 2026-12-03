@@ -1,0 +1,63 @@
+; FabricMirror standalone USB device package using libusb-win32 1.4.0.2.
+; Derived from the libusb-win32 INF, distributed under the GNU LGPL.
+[Version]
+Signature = "$Windows NT$"
+Class = "libusb-win32 devices"
+ClassGuid = {EB781AAF-9C70-4523-A5DF-642A87ECA567}
+Provider = %VendorName%
+CatalogFile = @CATALOG@
+DriverVer = 01/09/2026,1.4.0.2
+PnpLockdown = 1
+
+[ClassInstall32]
+AddReg = ClassSettings
+
+[ClassSettings]
+HKR,,,0,%ClassName%
+HKR,,Icon,,-20
+
+[Manufacturer]
+%VendorName% = Devices,NTamd64.10.0...16299
+
+[Devices.NTamd64.10.0...16299]
+%DeviceName% = LIBUSB_WIN32_DEV,USB\VID_05AC&PID_@PRODUCT_ID@
+
+[SourceDisksNames]
+1 = %DiskName%
+
+[SourceDisksFiles.amd64]
+libusb0.sys = 1
+libusb0.dll = 1
+
+[DestinationDirs]
+DriverFiles = 13
+
+[DriverFiles]
+libusb0.sys
+libusb0.dll
+
+[LIBUSB_WIN32_DEV.NTamd64]
+CopyFiles = DriverFiles
+
+[LIBUSB_WIN32_DEV.NTamd64.HW]
+AddReg = DeviceSettings
+
+[DeviceSettings]
+HKR,,SurpriseRemovalOK,0x00010001,1
+
+[LIBUSB_WIN32_DEV.NTamd64.Services]
+AddService = libusb0,0x00000002,DriverService
+
+[DriverService]
+DisplayName = %ServiceName%
+ServiceType = 1
+StartType = 3
+ErrorControl = 0
+ServiceBinary = %13%\libusb0.sys
+
+[Strings]
+VendorName = "libusb-win32"
+DeviceName = "FabricMirror @DEVICE@ USB Dock"
+ClassName = "libusb-win32 devices"
+DiskName = "FabricMirror USB Dock Driver"
+ServiceName = "libusb-win32 Kernel Driver"

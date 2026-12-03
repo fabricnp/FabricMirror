@@ -1,0 +1,4 @@
+The driver INF template in packaging/FabricMirrorDock.inf.in is derived from
+the libusb-win32 INF, Copyright (c) 2010-2023 libusb-win32 (GNU LGPL).
+The accompanying license terms are in COPYING_LGPL.txt and COPYING_GPL.txt.
+Upstream source is available at https://github.com/mcuee/libusb-win32.
