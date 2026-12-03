@@ -1,21 +1,48 @@
-MIT License
+Proprietary Software License - All Rights Reserved
 
-Copyright (c) 2026 FabricMirror maintainers
+Copyright (c) 2026 Bibek Mishra (fabricnp). All rights reserved.
 
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
+1. EXCLUSIVE RIGHTS AND PERMISSION REQUIRED
+   FabricMirror, including its source code, compiled executables, Windows
+   installer, packaging scripts, documentation, user interface, icons,
+   and project branding ("FabricMirror" name and logo), is the exclusive
+   proprietary property of Bibek Mishra (fabricnp).
 
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
+   Only the copyright holder (Bibek Mishra / fabricnp) is authorized to use,
+   copy, compile, modify, distribute, sell, sublicense, or build derivative
+   works from this Software.
 
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
+   Viewing or cloning this repository on GitHub does NOT grant any license
+   or right to use, run, copy, modify, or redistribute this Software. Any
+   third party wishing to use, test, deploy, modify, or distribute any part
+   of FabricMirror MUST first request and obtain explicit written permission
+   from the copyright holder (contact: bibekmishra974@gmail.com / GitHub:
+   https://github.com/fabricnp/FabricMirror).
+
+2. AUTHORIZED TESTING EVALUATIONS
+   Individuals granted explicit permission by the copyright holder to test
+   an official release or testing package may install and run the provided
+   binaries solely for personal evaluation and bug reporting. Authorized
+   testers may NOT redistribute, upload, share, sell, sublicense, or
+   modify FabricMirror or its installer packages without prior written
+   permission.
+
+3. THIRD-PARTY OPEN-SOURCE COMPONENTS
+   FabricMirror incorporates or redistributes third-party open-source
+   components (such as Rust crate dependencies listed in Cargo.lock /
+   ThirdPartyNotices, libusb 1.0.27 under GNU LGPL v2.1 in Source/,
+   libusb-win32 under GNU LGPL / GPL in Licenses/libusb-win32/, and
+   libwdi v1.5.1 under GNU LGPL v3 / GPL v3 in Licenses/libwdi/).
+
+   Those third-party components remain licensed solely under their
+   respective upstream open-source licenses, which are included in full
+   alongside their corresponding source offers. Nothing in this License
+   restricts any rights you may have under those third-party open-source
+   licenses with respect to those third-party components alone (including
+   modification and relinking rights for GNU LGPL components).
+
+4. NO WARRANTY
+   TO THE MAXIMUM EXTENT PERMITTED BY LAW, THE SOFTWARE IS PROVIDED "AS IS",
+   WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING WITHOUT
+   LIMITATION ANY IMPLIED WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+   PARTICULAR PURPOSE, OR NON-INFRINGEMENT.

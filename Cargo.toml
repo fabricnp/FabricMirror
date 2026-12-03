@@ -3,7 +3,8 @@ name = "fabric-mirror"
 version = "0.1.0"
 edition = "2021"
 description = "FabricMirror wired mirroring for iPhone and iPad"
-license = "MIT"
+license-file = "LICENSE"
+publish = false
 exclude = ["/assets/FabricMirror-logo.png", "/packaging/", "/third-party/"]
 
 [[bin]]

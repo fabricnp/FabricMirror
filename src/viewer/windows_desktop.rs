@@ -202,6 +202,7 @@ struct Ui {
     dialog_open: Arc<AtomicBool>,
     restart_shown: bool,
     setup_prompted: Option<WiredStatus>,
+    waiting_since: Option<Instant>,
     installing: bool,
     progress: progress::ProgressWindow,
     settings: Settings,
@@ -216,7 +217,7 @@ impl Ui {
             renderer: None, fallback: None, feed, cli_port, devices: Vec::new(), status: WiredStatus::Standby,
             resolution: None, refit_when_restored: false, fps: None, frame_count: 0, frame_interval: None, frame_age: (0, 0.0, 0.0), dark,
             palette: Palette::for_mode(dark), dpi: 96, dialog_open: Arc::new(AtomicBool::new(false)),
-            restart_shown: false, setup_prompted: None, installing: false,
+            restart_shown: false, setup_prompted: None, waiting_since: None, installing: false,
             progress: progress::ProgressWindow::new(), settings: Settings::new(),
         }
     }
@@ -263,6 +264,7 @@ impl Ui {
             self.feed.request_session(false);
             return;
         }
+        apply_window_icons(self.video);
         let dark = i32::from(self.dark);
         DwmSetWindowAttribute(self.video, 20, (&dark as *const i32).cast(), 4);
         self.renderer = Renderer::new(self.video, client_size(self.video))
@@ -372,8 +374,21 @@ impl Ui {
                 self.restart_shown = true;
                 std::thread::spawn(crate::windows_setup::show_restart_notice);
             }
-            if matches!(status, WiredStatus::Standby | WiredStatus::WaitingForDevice | WiredStatus::WaitingForPort(_)) {
-                self.setup_prompted = None;
+            match status {
+                WiredStatus::Standby => {
+                    self.setup_prompted = None;
+                    self.waiting_since = None;
+                    self.restart_shown = false;
+                }
+                WiredStatus::WaitingForDevice | WiredStatus::WaitingForPort(_) => {
+                    let since = self.waiting_since.get_or_insert_with(Instant::now);
+                    if since.elapsed() >= std::time::Duration::from_secs(5) {
+                        self.setup_prompted = None;
+                    }
+                }
+                _ => {
+                    self.waiting_since = None;
+                }
             }
             self.status = status;
             changed = true;
@@ -603,8 +618,7 @@ pub fn run_desktop(feed: Arc<DesktopFeed>, running: Arc<AtomicBool>, cli_port: O
 
 unsafe fn run(feed: Arc<DesktopFeed>, running: &AtomicBool, cli_port: Option<String>) -> io::Result<()> {
     let instance = GetModuleHandleW(null());
-    let large = load_icon(instance, APP_ICON_RESOURCE, 48);
-    let small = load_icon(instance, APP_ICON_RESOURCE, 16);
+    let (large, small) = app_window_icons(instance);
     let cursor = LoadCursorW(null_mut(), IDC_ARROW);
     let classes: [(&str, WNDPROC, HICON, HICON); 3] = [
         (MAIN_CLASS, Some(window_proc), large, small),
@@ -627,6 +641,7 @@ unsafe fn run(feed: Arc<DesktopFeed>, running: &AtomicBool, cli_port: Option<Str
         760 * initial_dpi / 96, 480 * initial_dpi / 96, null_mut(), null_mut(), instance,
         (&state as *const RefCell<Ui>).cast::<c_void>());
     if hwnd.is_null() { return Err(io::Error::last_os_error()); }
+    apply_window_icons(hwnd);
     let result = state.borrow_mut().init(hwnd, instance);
     if let Err(error) = result {
         DestroyWindow(hwnd);
@@ -875,11 +890,11 @@ fn status_text(status: &WiredStatus) -> (&'static str, String) {
         WiredStatus::ChooseDevice => ("Choose a device", "Use Choose device to select the iPhone or iPad to mirror.".into()),
         WiredStatus::Connecting(_) => ("Connecting", "Keep your device connected and unlocked.".into()),
         WiredStatus::Streaming(_) => ("Mirroring", format!("Select {VIDEO_TITLE} in OBS Window Capture.")),
-        WiredStatus::NeedsUnlock => ("Unlock your device", status.to_string()),
-        WiredStatus::NeedsTrust | WiredStatus::TrustBeforeDriver | WiredStatus::TrustRejected => ("Trust this computer", status.to_string()),
-        WiredStatus::NeedsDriver => ("USB setup required", "Open USB setup to review the driver for your connected device.".into()),
-        WiredStatus::DockDriverBlocked(_) => ("USB driver blocked", status.to_string()),
-        WiredStatus::NeedsRestart => ("Restart Windows", status.to_string()),
+        WiredStatus::NeedsUnlock => ("Unlock your device", "Unlock your iPhone or iPad screen to continue.".into()),
+        WiredStatus::NeedsTrust | WiredStatus::TrustBeforeDriver | WiredStatus::TrustRejected => ("Trust this computer", "Unlock your iPhone or iPad and tap Trust when prompted. Open USB setup if Apple Devices needs to be opened.".into()),
+        WiredStatus::NeedsDriver => ("USB driver setup needed", "Click USB setup (or press F2) to enable wired video mirroring.".into()),
+        WiredStatus::DockDriverBlocked(_) => ("USB driver blocked", "Windows blocked the USB driver. Click USB setup (or press F2) to restore your standard Apple connection.".into()),
+        WiredStatus::NeedsRestart => ("Restart Windows once", "Windows finished staging the USB driver and needs one restart. Restart Windows once, then reopen FabricMirror.".into()),
         _ => ("Waiting for video", status.to_string()),
     }
 }
@@ -917,6 +932,33 @@ fn save_theme(dark: bool) -> io::Result<()> {
 
 unsafe fn load_icon(instance: HINSTANCE, resource: usize, size: i32) -> HICON {
     LoadImageW(instance, resource as *const u16, IMAGE_ICON, size, size, LR_DEFAULTCOLOR)
+}
+
+unsafe fn load_shared_app_icon(instance: HINSTANCE, size: i32) -> HICON {
+    let icon = LoadImageW(instance, APP_ICON_RESOURCE as *const u16, IMAGE_ICON, size, size, LR_DEFAULTCOLOR | LR_SHARED);
+    if !icon.is_null() {
+        return icon;
+    }
+    LoadImageW(instance, APP_ICON_RESOURCE as *const u16, IMAGE_ICON, 0, 0, LR_DEFAULTSIZE | LR_SHARED)
+}
+
+unsafe fn app_window_icons(instance: HINSTANCE) -> (HICON, HICON) {
+    let big_px = GetSystemMetrics(SM_CXICON).max(32);
+    let small_px = GetSystemMetrics(SM_CXSMICON).max(16);
+    (
+        load_shared_app_icon(instance, big_px),
+        load_shared_app_icon(instance, small_px),
+    )
+}
+
+pub(super) unsafe fn apply_window_icons(hwnd: HWND) {
+    let (large, small) = app_window_icons(GetModuleHandleW(null()));
+    if !large.is_null() {
+        SendMessageW(hwnd, WM_SETICON, ICON_BIG as usize, large as isize);
+    }
+    if !small.is_null() {
+        SendMessageW(hwnd, WM_SETICON, ICON_SMALL as usize, small as isize);
+    }
 }
 
 unsafe fn font(height: i32, weight: i32) -> HFONT {

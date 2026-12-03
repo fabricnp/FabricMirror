@@ -1,7 +1,9 @@
 //! User-initiated staging and binding of a Windows-trusted package.
 use std::io;
 use std::os::windows::ffi::OsStrExt;
+use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
+use std::process::Command;
 use std::ptr::{null, null_mut};
 use std::time::{Duration, Instant};
 
@@ -32,7 +34,9 @@ use crate::usb::UsbError;
 
 const EXIT_RESTART: u32 = 3010;
 const CERT_E_UNTRUSTED_ROOT: u32 = 0x800B0109;
+const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 const LOCAL_DOCK: &str = "local-dock";
+const GENERATE_LOCAL_DOCK: &str = "generate-local-dock";
 const BUNDLED_DOCK: &str = "bundled-dock";
 const DOCK_CLASS: windows_sys::core::GUID =
     windows_sys::core::GUID::from_u128(0xeb781aaf_9c70_4523_a5df_642a87eca567);
@@ -278,19 +282,127 @@ fn verify_inf_path(path: &std::path::Path) -> Result<String, String> {
     Err(format!("Windows could not verify the driver catalog (0x{code:08X}). A Windows-trusted package for this device is required."))
 }
 
-fn local_dock_package(pid: u16) -> Result<Option<PathBuf>, String> {
+fn program_data_driver_root() -> Option<PathBuf> {
     let mut common = [0u16; 260];
     if unsafe { SHGetFolderPathW(null_mut(), CSIDL_COMMON_APPDATA as i32, null_mut(), 0, common.as_mut_ptr()) } < 0 {
-        return Ok(None);
+        return None;
     }
-    let root = PathBuf::from(wide_text(&common)).join("FabricMirrorDriverPackages");
+    Some(PathBuf::from(wide_text(&common)).join("FabricMirrorDriverPackages"))
+}
+
+fn current_exe_dir() -> Result<PathBuf, String> {
+    let exe = std::env::current_exe().map_err(|error| error.to_string())?;
+    let parent = exe.parent().ok_or("Windows did not identify the FabricMirror installation directory.")?;
+    Ok(parent.to_path_buf())
+}
+
+fn local_dock_package(pid: u16) -> Result<Option<PathBuf>, String> {
+    let Some(root) = program_data_driver_root() else {
+        return Ok(None);
+    };
     dock_package_for_product(&root, pid)
 }
 
 fn bundled_dock_package(pid: u16) -> Result<Option<PathBuf>, String> {
-    let exe = std::env::current_exe().map_err(|error| error.to_string())?;
-    let parent = exe.parent().ok_or("Windows did not identify the FabricMirror installation directory.")?;
-    dock_package_for_product(&parent.join("Drivers"), pid)
+    dock_package_for_product(&current_exe_dir()?.join("Drivers"), pid)
+}
+
+fn local_wdi_tool() -> Result<Option<PathBuf>, String> {
+    let path = current_exe_dir()?.join("wdi-simple.exe");
+    Ok(path.is_file().then_some(path))
+}
+
+fn ensure_protected_package_root(root: &Path) -> Result<(), String> {
+    std::fs::create_dir_all(root).map_err(|error| {
+        format!("Could not create '{}': {error}", root.display())
+    })?;
+    let output = Command::new("icacls.exe")
+        .arg(root)
+        .args(["/inheritance:r", "/grant:r", "*S-1-5-18:(OI)(CI)F", "*S-1-5-32-544:(OI)(CI)F", "*S-1-5-32-545:(OI)(CI)RX"])
+        .creation_flags(CREATE_NO_WINDOW)
+        .output();
+    if let Ok(result) = output {
+        if !result.status.success() {
+            let detail = String::from_utf8_lossy(&result.stderr);
+            return Err(format!("Could not configure permissions on '{}'. {}", root.display(), detail.trim()));
+        }
+    }
+    Ok(())
+}
+
+fn generate_local_dock_package(pid: u16) -> Result<PathBuf, String> {
+    let wdi = local_wdi_tool()?
+        .ok_or("The local driver catalog generator (wdi-simple.exe) was not found beside FabricMirror.exe.")?;
+    let root = program_data_driver_root()
+        .ok_or("Windows did not provide its ProgramData directory for local driver packages.")?;
+    ensure_protected_package_root(&root)?;
+
+    let pid_hex = format!("{pid:04X}");
+    let target_dir = root.join(&pid_hex);
+    let stage_dir = root.join(format!("_staging_{pid_hex}_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&stage_dir);
+    std::fs::create_dir_all(&stage_dir).map_err(|error| {
+        format!("Could not create local driver staging directory: {error}")
+    })?;
+
+    let result = (|| -> Result<PathBuf, String> {
+        let inf_name = format!("FabricMirrorDock_{pid_hex}.inf");
+        let cat_name = format!("FabricMirrorDock_{pid_hex}.cat");
+        let device_name = format!("FabricMirror Apple Mobile USB Dock ({pid_hex})");
+        let pid_arg = format!("0x{pid_hex}");
+
+        let output = Command::new(&wdi)
+            .args(["-x", "-l", "0", "-v", "0x05AC", "-p", &pid_arg, "-m", "Apple Inc."])
+            .args(["-n", &device_name, "-f", &inf_name, "-d"])
+            .arg(&stage_dir)
+            .creation_flags(CREATE_NO_WINDOW)
+            .output()
+            .map_err(|error| format!("Could not start wdi-simple.exe: {error}"))?;
+
+        if !output.status.success() {
+            let detail = format!("{}{}", String::from_utf8_lossy(&output.stdout), String::from_utf8_lossy(&output.stderr));
+            return Err(format!(
+                "wdi-simple.exe could not generate a local Dock package for 05AC:{pid_hex} (exit {}). {}",
+                output.status.code().unwrap_or(-1),
+                detail.trim()
+            ));
+        }
+
+        for required in [&inf_name, &cat_name, "amd64\\libusb0.sys", "amd64\\libusb0.dll"] {
+            if !stage_dir.join(required).is_file() {
+                return Err(format!("wdi-simple.exe completed without creating '{required}' for 05AC:{pid_hex}."));
+            }
+        }
+
+        if target_dir.exists() {
+            std::fs::remove_dir_all(&target_dir).map_err(|error| {
+                format!("Could not replace existing local package folder for 05AC:{pid_hex}: {error}")
+            })?;
+        }
+        std::fs::rename(&stage_dir, &target_dir).map_err(|error| {
+            format!("Could not move generated local Dock package for 05AC:{pid_hex}: {error}")
+        })?;
+        let _ = Command::new("icacls.exe")
+            .arg(&target_dir)
+            .args(["/reset", "/T", "/C", "/Q"])
+            .creation_flags(CREATE_NO_WINDOW)
+            .output();
+
+        // Ensure user-mode runtime DLL sits beside FabricMirror.exe if missing.
+        if let Ok(exe_dir) = current_exe_dir() {
+            let exe_dll = exe_dir.join("libusb0.dll");
+            if !exe_dll.exists() {
+                let _ = std::fs::copy(target_dir.join("amd64\\libusb0.dll"), exe_dll);
+            }
+        }
+
+        Ok(target_dir.join(inf_name))
+    })();
+
+    if result.is_err() {
+        let _ = std::fs::remove_dir_all(&stage_dir);
+    }
+    result
 }
 
 fn dock_package_for_product(root: &Path, pid: u16) -> Result<Option<PathBuf>, String> {
@@ -399,30 +511,55 @@ pub(crate) fn request_with_progress(device: &WiredDevice, target: TargetDriver, 
         TargetDriver::Dock => bundled_dock_package(pid)?,
         TargetDriver::Apple => None,
     };
-    let (driver, source_selection) = if let Some(source) = bundled {
-        (dock_source_candidate(instance, pid, &source, BUNDLED_DOCK)?, Some(BUNDLED_DOCK))
+    let (new_inf, new_signer, source_selection) = if let Some(source) = bundled {
+        let candidate = dock_source_candidate(instance, pid, &source, BUNDLED_DOCK)?;
+        (candidate.inf, candidate.signer, Some(BUNDLED_DOCK))
     } else {
         match compatible_candidate(&mut present, pid, target, None, None) {
-            Ok(driver) => (driver, None),
+            Ok(driver) => (driver.inf, driver.signer, None),
             Err(error) if matches!(target, TargetDriver::Dock) => {
-                let source = local_dock_package(pid)?.ok_or(error)?;
-                (dock_source_candidate(instance, pid, &source, LOCAL_DOCK)?, Some(LOCAL_DOCK))
+                if let Some(source) = local_dock_package(pid)? {
+                    let candidate = dock_source_candidate(instance, pid, &source, LOCAL_DOCK)?;
+                    (candidate.inf, candidate.signer, Some(LOCAL_DOCK))
+                } else if local_wdi_tool()?.is_some() {
+                    (
+                        format!("FabricMirrorDock_{pid:04X}.inf"),
+                        format!("USB\\VID_05AC&PID_{pid:04X} (libwdi autogenerated)"),
+                        Some(GENERATE_LOCAL_DOCK),
+                    )
+                } else {
+                    return Err(error);
+                }
             }
             Err(error) => return Err(error),
         }
     };
     if check_only {
-        println!("USB port {} (05AC:{pid:04X}) can change from {previous} to {}. Publisher: {}.",
-            device.id, driver.inf, driver.signer);
+        let suffix = if source_selection == Some(GENERATE_LOCAL_DOCK) {
+            " (generated locally with libwdi on setup)"
+        } else {
+            ""
+        };
+        println!("USB port {} (05AC:{pid:04X}) can change from {previous} to {new_inf}{suffix}. Publisher: {new_signer}.",
+            device.id);
         return Ok(());
     }
-    let message = format!(
-        "Change the USB driver for {} on port {} (05AC:{pid:04X})?\n\nDriver: {}\nPublisher: {}\nCurrent package: {previous}\nNew package: {}\n\nWindows will ask for administrator approval. The device may reconnect.",
-        device.product_name.as_deref().unwrap_or("Apple mobile device"), device.id, target.name(), driver.signer, driver.inf
-    );
+    let message = if matches!(target, TargetDriver::Dock) {
+        format!(
+            "Enable USB mirroring for {}?\n\nDevice: 05AC:{pid:04X} (USB port {})\nPackage: {new_inf}\nPublisher: {new_signer}\n\nWindows will ask for administrator permission next. If Apple Devices is open, FabricMirror will close it cleanly so the driver switch finishes smoothly.",
+            device.product_name.as_deref().unwrap_or("your Apple device"),
+            device.id
+        )
+    } else {
+        format!(
+            "Restore the standard Apple USB driver for {} on port {} (05AC:{pid:04X})?\n\nWindows will ask for administrator approval. The device will reconnect.",
+            device.product_name.as_deref().unwrap_or("your Apple device"),
+            device.id
+        )
+    };
     let title = match target {
-        TargetDriver::Dock => "FabricMirror USB Driver Not Installed",
-        TargetDriver::Apple => "FabricMirror Restore Apple USB Driver",
+        TargetDriver::Dock => "FabricMirror — Enable USB Mirroring Driver",
+        TargetDriver::Apple => "FabricMirror — Restore Apple USB Driver",
     };
     if branded_notice(title, &message, MB_OKCANCEL | MB_DEFBUTTON2) != IDOK {
         println!("USB driver setup canceled. The selected device keeps its current driver.");
@@ -430,7 +567,7 @@ pub(crate) fn request_with_progress(device: &WiredDevice, target: TargetDriver, 
     }
     on_progress(DriverProgress::AwaitingApproval);
     let _clear_progress = ClearProgress(on_progress);
-    let selection = source_selection.unwrap_or(&driver.inf);
+    let selection = source_selection.unwrap_or(&new_inf);
     match elevate(target, instance, &previous, selection, on_progress)? {
         Some(0) => {
             on_progress(DriverProgress::Checking);
@@ -555,12 +692,16 @@ pub fn run_helper(args: &[String]) -> u32 {
     }
 }
 
+fn is_dock_stage_source(mode: &str, chosen: &str) -> bool {
+    mode == "dock" && matches!(chosen, LOCAL_DOCK | GENERATE_LOCAL_DOCK | BUNDLED_DOCK)
+}
+
 fn bind(args: &[String]) -> Result<u32, String> {
     if unsafe { IsUserAnAdmin() } == 0 {
         return Err("Windows administrator approval is required for a driver change.".into());
     }
     let [mode, instance, previous, chosen] = args else { return Err("Invalid driver setup request.".into()) };
-    let stage_source = mode == "dock" && matches!(chosen.as_str(), LOCAL_DOCK | BUNDLED_DOCK);
+    let stage_source = is_dock_stage_source(mode, chosen);
     if !valid_inf(previous) || (!stage_source && !valid_inf(chosen)) {
         return Err("Invalid Windows driver package name.".into());
     }
@@ -581,9 +722,24 @@ fn bind(args: &[String]) -> Result<u32, String> {
         if probe_pairing_record(&serial) != PairingRecordStatus::Available {
             return Err("Pair the selected device and approve Trust before installing the Dock driver.".into());
         }
-        let source = (if chosen == BUNDLED_DOCK { bundled_dock_package(pid) } else { local_dock_package(pid) })?
-            .ok_or("The reviewed Dock driver package is missing.")?;
-        dock_source_candidate(instance, pid, &source, chosen)?;
+        let (source, verification_mode) = if chosen == BUNDLED_DOCK {
+            (
+                bundled_dock_package(pid)?.ok_or("The reviewed Dock driver package is missing.")?,
+                BUNDLED_DOCK,
+            )
+        } else if chosen == GENERATE_LOCAL_DOCK {
+            let path = match local_dock_package(pid)? {
+                Some(existing) => existing,
+                None => generate_local_dock_package(pid)?,
+            };
+            (path, LOCAL_DOCK)
+        } else {
+            (
+                local_dock_package(pid)?.ok_or("The reviewed Dock driver package is missing.")?,
+                LOCAL_DOCK,
+            )
+        };
+        dock_source_candidate(instance, pid, &source, verification_mode)?;
         let published = stage_dock_package(&source)?;
         validate_transition(instance, target)?;
         present = PresentDevice::open(instance)?;
@@ -595,6 +751,10 @@ fn bind(args: &[String]) -> Result<u32, String> {
     let driver = compatible_candidate(&mut present, pid, target, Some(&published), None)?;
     if chosen == BUNDLED_DOCK && !is_microsoft_driver_publisher(&driver.signer) {
         return Err("The staged Dock package does not have a Microsoft driver catalog signature.".into());
+    }
+    if matches!(target, TargetDriver::Dock) {
+        // Release Apple Devices UI handles after Trust exists so Windows rarely asks for a restart.
+        super::apple_devices::close_apple_devices_if_running();
     }
     let mut reboot = 0;
     if unsafe {
@@ -686,5 +846,9 @@ mod tests {
         assert!(!trusted_catalog(true, 0, ""));
         assert!(is_microsoft_driver_publisher("Microsoft Windows Hardware Compatibility Publisher"));
         assert!(!is_microsoft_driver_publisher("USB\\VID_05AC&PID_12AB (libwdi autogenerated)"));
+        assert!(is_dock_stage_source("dock", GENERATE_LOCAL_DOCK));
+        assert!(is_dock_stage_source("dock", LOCAL_DOCK));
+        assert!(!is_dock_stage_source("apple", GENERATE_LOCAL_DOCK));
+        assert!(valid_inf("FabricMirrorDock_12AB.inf"));
     }
 }

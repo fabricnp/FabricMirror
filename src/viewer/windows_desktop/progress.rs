@@ -62,6 +62,7 @@ impl Ui {
                 return;
             }
             self.progress.hwnd = hwnd;
+            apply_window_icons(hwnd);
             self.progress.started = Instant::now();
             self.progress.icon = load_icon(module, APP_ICON_RESOURCE, self.px(34));
             let dark = i32::from(self.dark);
@@ -107,10 +108,10 @@ impl Ui {
         fill(dc, rect(0, bar.top, bar.left, bar.bottom), self.palette.surface);
         fill(dc, rect(bar.right, bar.top, width, bar.bottom), self.palette.surface);
         let (heading, hint) = match self.progress.phase {
-            DriverProgress::InstallingAppleDevices => ("Installing Apple Devices", "FabricMirror is downloading it from Microsoft Store for USB Trust."),
-            DriverProgress::AwaitingApproval => ("Waiting for administrator approval", "Respond to the Windows approval prompt to continue."),
-            DriverProgress::Installing => ("Installing the USB driver", "Keep the iPhone or iPad connected."),
-            DriverProgress::Checking => ("Checking the USB driver", "FabricMirror is verifying the active Windows driver."),
+            DriverProgress::InstallingAppleDevices => ("Installing Apple Devices", "Downloading Apple Devices silently from Microsoft Store for one-time iPhone Trust."),
+            DriverProgress::AwaitingApproval => ("Waiting for administrator approval", "Click Yes on the FabricMirror Windows prompt to continue."),
+            DriverProgress::Installing => ("Enabling USB mirroring driver", "Closing Apple Devices if needed and configuring USB. Keep your device connected."),
+            DriverProgress::Checking => ("Finishing USB setup", "Verifying the updated Windows driver connection."),
             DriverProgress::Idle => return,
         };
         let edge = self.px(20);

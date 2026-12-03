@@ -18,7 +18,11 @@ use windows_sys::Win32::Devices::DeviceAndDriverInstallation::{
     SPCRP_UPPERFILTERS, SPDIT_COMPATDRIVER, SPDRP_LOWERFILTERS, SPDRP_SERVICE,
     SPDRP_UPPERFILTERS, SP_DEVINFO_DATA, SP_DRVINFO_DATA_V2_W,
 };
-use windows_sys::Win32::UI::WindowsAndMessaging::{MessageBoxW, MB_ICONINFORMATION, MB_OK};
+use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows_sys::Win32::UI::WindowsAndMessaging::{
+    LoadImageW, MessageBoxIndirectW, IMAGE_ICON, LR_DEFAULTCOLOR, MB_ICONINFORMATION, MB_OK,
+    MB_USERICON, MSGBOXPARAMSW,
+};
 
 use crate::device::WiredDevice;
 use crate::imux::{probe_pairing_record, PairingRecordStatus};
@@ -301,7 +305,35 @@ pub(crate) const APP_ICON_RESOURCE: usize = 101;
 pub(crate) fn branded_notice(title: &str, message: &str, buttons: u32) -> i32 {
     let title = wide(title);
     let message = wide(message);
-    unsafe { MessageBoxW(null_mut(), message.as_ptr(), title.as_ptr(), buttons | MB_ICONINFORMATION) }
+    unsafe {
+        let module = GetModuleHandleW(null());
+        let has_icon = !LoadImageW(
+            module,
+            APP_ICON_RESOURCE as *const u16,
+            IMAGE_ICON,
+            32,
+            32,
+            LR_DEFAULTCOLOR,
+        )
+        .is_null();
+        let params = MSGBOXPARAMSW {
+            cbSize: size_of::<MSGBOXPARAMSW>() as u32,
+            hwndOwner: null_mut(),
+            hInstance: if has_icon { module } else { null_mut() },
+            lpszText: message.as_ptr(),
+            lpszCaption: title.as_ptr(),
+            dwStyle: buttons | if has_icon { MB_USERICON } else { MB_ICONINFORMATION },
+            lpszIcon: if has_icon {
+                APP_ICON_RESOURCE as *const u16
+            } else {
+                null()
+            },
+            dwContextHelpId: 0,
+            lpfnMsgBoxCallback: None,
+            dwLanguageId: 0,
+        };
+        MessageBoxIndirectW(&params)
+    }
 }
 
 /// Explains the restart reported by the selected device's devnode.
@@ -310,8 +342,11 @@ pub fn show_restart_notice() {
     if SHOWN.swap(true, Ordering::AcqRel) {
         return;
     }
-    branded_notice("FabricMirror Restart Required",
-        "Windows reports that this device's USB setup needs a restart. Save your work, then restart Windows. Open FabricMirror and reconnect the device after signing in.", MB_OK);
+    branded_notice(
+        "FabricMirror — Restart Windows Once",
+        "Almost ready! Windows finished updating your iPhone/iPad USB driver and needs one PC restart to complete the switch.\n\nSave your work and restart Windows, then open FabricMirror and plug your device back in.",
+        MB_OK,
+    );
 }
 
 #[cfg(test)]

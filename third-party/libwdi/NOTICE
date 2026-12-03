@@ -1,0 +1,6 @@
+The testing local-catalog helper tool (wdi-simple.exe) built by
+packaging/Build-FabricMirrorLocalDriverTool.ps1 uses libwdi v1.5.1,
+Copyright (c) 2010-2023 Pete Batard <pete@akeo.ie> (GNU LGPL v3).
+
+The accompanying license terms are in COPYING-LGPL and COPYING.
+Upstream source is available at https://github.com/pbatard/libwdi (tag v1.5.1).

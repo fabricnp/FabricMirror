@@ -13,9 +13,10 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{IDOK, MB_DEFBUTTON2, MB_OKCANC
 use super::{branded_notice, wide};
 use super::driver::DriverProgress;
 
+const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 const PACKAGE_FAMILY: &str = "AppleInc.AppleDevices_nzyj5cx40ttqa";
 const PRODUCT_ID: &str = "9NP83LWLPZ9K";
-const TITLE: &str = "FabricMirror First Time Trust";
+const TITLE: &str = "FabricMirror — Apple Devices Setup";
 
 /// Install and open Apple's pairing app under the same Windows account as the viewer.
 pub(super) fn prepare(on_progress: &impl Fn(DriverProgress)) -> Result<(), String> {
@@ -24,9 +25,17 @@ pub(super) fn prepare(on_progress: &impl Fn(DriverProgress)) -> Result<(), Strin
     if let Some(app) = registered_app().map_err(|error| error.to_string())? {
         return launch(&app);
     }
+    if is_apple_devices_running() {
+        branded_notice(
+            TITLE,
+            "Apple Devices is already open.\n\nUnlock your iPhone or iPad, tap Trust This Computer on your phone/iPad if asked, then return to FabricMirror.",
+            MB_OKCANCEL | MB_DEFBUTTON2,
+        );
+        return Ok(());
+    }
     if branded_notice(
         TITLE,
-        "FabricMirror can install Apple Devices from Microsoft Store to set up USB Trust. Select OK to download and install it under the Microsoft Store terms. When Apple Devices opens, unlock the iPhone or iPad and follow the Trust prompts.",
+        "Your PC needs Apple's free Apple Devices app once so your iPhone or iPad can Trust this computer.\n\nClick OK to install it cleanly from Microsoft Store in the background.",
         MB_OKCANCEL | MB_DEFBUTTON2,
     ) != IDOK {
         return Ok(());
@@ -34,14 +43,57 @@ pub(super) fn prepare(on_progress: &impl Fn(DriverProgress)) -> Result<(), Strin
 
     on_progress(DriverProgress::InstallingAppleDevices);
     let result = install();
+    for _ in 0..5 {
+        if let Some(app) = registered_app().map_err(|error| error.to_string())? {
+            on_progress(DriverProgress::Idle);
+            return launch(&app);
+        }
+        std::thread::sleep(std::time::Duration::from_millis(500));
+    }
     on_progress(DriverProgress::Idle);
-    if let Some(app) = registered_app().map_err(|error| error.to_string())? {
-        return launch(&app);
+    if is_apple_devices_running() {
+        return Ok(());
     }
     let message = result.err().unwrap_or_else(|| {
-        "Windows finished the installation, but Apple Devices has not appeared for this Windows account.".into()
+        "Apple Devices may still be finishing in Microsoft Store, or did not appear for this Windows account yet.".into()
     });
     offer_store(&message)
+}
+
+pub(super) fn is_apple_devices_running() -> bool {
+    let Ok(out) = Command::new("tasklist.exe")
+        .args(["/FI", "IMAGENAME eq AppleDevices.exe", "/NH"])
+        .creation_flags(CREATE_NO_WINDOW)
+        .output()
+    else {
+        return false;
+    };
+    String::from_utf8_lossy(&out.stdout)
+        .to_ascii_lowercase()
+        .contains("appledevices.exe")
+}
+
+/// Closes the Apple Devices UI once Trust pairing has completed so USB handles release cleanly before switching drivers.
+pub(super) fn close_apple_devices_if_running() {
+    if !is_apple_devices_running() {
+        return;
+    }
+    let _ = Command::new("taskkill.exe")
+        .args(["/IM", "AppleDevices.exe"])
+        .creation_flags(CREATE_NO_WINDOW)
+        .status();
+    for _ in 0..8 {
+        if !is_apple_devices_running() {
+            std::thread::sleep(std::time::Duration::from_millis(200));
+            return;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(150));
+    }
+    let _ = Command::new("taskkill.exe")
+        .args(["/F", "/IM", "AppleDevices.exe"])
+        .creation_flags(CREATE_NO_WINDOW)
+        .status();
+    std::thread::sleep(std::time::Duration::from_millis(250));
 }
 
 fn registered_app() -> windows::core::Result<Option<AppListEntry>> {
@@ -73,7 +125,6 @@ fn install() -> Result<(), String> {
         .map(PathBuf::from)
         .ok_or("Windows did not provide a local app data directory.")?
         .join(r"Microsoft\WindowsApps\winget.exe");
-    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
     let status = Command::new(app_installer)
         .args([
             "install",
@@ -89,12 +140,12 @@ fn install() -> Result<(), String> {
         ])
         .creation_flags(CREATE_NO_WINDOW)
         .status()
-        .map_err(|error| format!("Windows could not start App Installer. {error}"))?;
+        .map_err(|error| format!("Windows could not start Microsoft App Installer: {error}"))?;
     if status.success() {
         return Ok(());
     }
     let code = status.code().unwrap_or_default() as u32;
-    Err(format!("Microsoft Store could not install Apple Devices (0x{code:08X})."))
+    Err(format!("Microsoft Store automatic install could not complete automatically (code 0x{code:08X})."))
 }
 
 fn offer_store(error: &str) -> Result<(), String> {

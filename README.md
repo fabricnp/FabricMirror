@@ -2,64 +2,83 @@
 
 ![FabricMirror logo](assets/FabricMirror-logo.png)
 
-FabricMirror mirrors an iPhone or iPad over USB on Windows x64. It provides a dedicated video window for OBS Window Capture and plays device audio through the Windows default output.
+> **Proprietary Software — All Rights Reserved.** FabricMirror is restricted for use solely by the copyright holder (`fabricnp`) and individuals who have obtained explicit written permission. See [License and permissions](#license).
 
-**Status.** Source builds are available. Wired playback has been tested on a Windows PC with a compatible Dock driver already installed. A driver-inclusive installer for a clean Windows PC is pending Microsoft driver signing and hardware testing. [Driver signing help wanted](docs/driver-signing.md)
+FabricMirror mirrors an unlocked iPhone or iPad (screen and audio) over USB on Windows 10 and Windows 11 x64, providing a dedicated low-latency video window (`FabricMirror iOS Wired`) for OBS **Window Capture** while playing device audio through your Windows default output.
 
-## Install and run
+**Status.** Testing builds for Windows x64 work out of the box on standard consumer PCs by generating local, machine-trusted `libusb-win32 1.4.0.2` USB Dock catalogs with `libwdi v1.5.1` during installation. Official Microsoft Partner Center driver signing is planned after the testing phase. See [Windows driver signing](docs/driver-signing.md).
 
-1. On Windows 10 or 11 x64, install [Git for Windows](https://git-scm.com/download/win), [Visual Studio C++ Build Tools](https://visualstudio.microsoft.com/visual-cpp-build-tools/) with the **Desktop development with C++** workload and a Windows SDK, the [64-bit Rust MSVC toolchain](https://rustup.rs/), and [NASM](https://www.nasm.us/). Open a new PowerShell window and check that `git --version`, `cargo --version`, and `nasm -v` work.
-2. Clone the repository and build the app in PowerShell.
+---
 
-   ```powershell
-   git clone https://github.com/fabricnp/FabricMirror.git
-   Set-Location FabricMirror
-   cargo build --release --locked
-   cargo test --locked
-   ```
+## Install and use (for authorized testers)
 
-3. Start the app and select **iOS Wired**.
+Testers do **not** need Rust, Visual Studio, PowerShell knowledge, or manual driver tools.
 
-   ```powershell
-   .\target\release\FabricMirror.exe
-   ```
+1. **Request permission** from the maintainer before downloading or running a release build ([License](#license)).
+2. Download **`FabricMirror-v0.1.0-windows-x64-testing-installer.zip`** from the [GitHub Releases](https://github.com/fabricnp/FabricMirror/releases) page and extract the entire ZIP folder.
+   - Verify the ZIP checksum against the release `SHA256SUMS.txt` if desired.
+   - Everything required is inside the package: `FabricMirror-Setup-x64.exe` (with the app, `libusb0.dll`, `wdi-simple.exe`, third-party notices/sources, and `LICENSE`) plus `START-HERE.txt`.
+3. Double-click **`FabricMirror-Setup-x64.exe`** and click **Install**.
+   - If Windows SmartScreen warns on an unsigned testing build, select **More info → Run anyway**.
+   - Approve the single **FabricMirror Setup** administrator (UAC) prompt so setup can generate and trust local test Dock driver catalogs in `C:\ProgramData\FabricMirrorDriverPackages\` for iPhone (`05AC:12A8`), iPad (`05AC:12AB`), and any currently attached Apple device (no terminal or PowerShell windows open).
+   - Setup also checks whether **Apple Devices** is present and installs it silently from Microsoft Store if missing (or gives you a link to open Microsoft Store if offline).
+4. Click **Finish** to launch **FabricMirror** (or open it from the Start Menu or Desktop shortcut).
+5. Click **iOS Wired** and connect your unlocked **iPhone or iPad** (Lightning or USB-C) with a USB **data cable**.
+   - **First-time Apple Trust:** If the PC has never paired with that device, **Apple Devices** opens automatically so you can unlock the phone/iPad and tap **Trust This Computer? → Trust**.
+   - **USB mirroring driver switch:** Once paired, click **OK** (or press **F2** / **USB setup**) to enable the FabricMirror USB driver. FabricMirror automatically closes Apple Devices cleanly before binding the driver and—if you attach an iOS device with another USB Product ID later—generates its local catalog on demand with `wdi-simple.exe`.
+   - If Windows still asks for a one-time reboot (`Restart Windows once`), save your work, restart once, and reopen FabricMirror.
+6. In **OBS Studio**, add a **Window Capture** source targeting **`FabricMirror iOS Wired`**, and capture your Windows desktop/default audio device separately.
 
-4. Connect an unlocked iPhone or iPad with a USB data cable. If the device asks **Trust This Computer?**, tap **Trust** and complete any prompt on the device. For first-time pairing, open **USB setup** if the app prompts you. FabricMirror can offer to install Apple Devices from the Microsoft Store and then open it so you can complete pairing.
-5. Windows needs a compatible Dock driver and the matching x64 `libusb0.dll` runtime for video. FabricMirror can reuse an existing working binding. If your binding is present but the runtime is missing, obtain the matching DLL from the same trusted driver distribution and place it beside `FabricMirror.exe`. If the app shows **USB setup required** on a clean PC, see the driver status below.
-6. If multiple Apple devices are connected, select the device shown in FabricMirror. The viewer mirrors one device at a time. After the video window opens, add a **Window Capture** source in OBS and select the FabricMirror mirror window. Capture Windows audio separately in OBS.
+### Troubleshooting and diagnostics
 
-### Diagnostics and recovery
-
-Keep the device connected while running these commands. The port printed by `--list-devices` can be supplied to `--device` when multiple devices are attached.
+Keep the iPhone or iPad connected and unlocked when checking device status from PowerShell inside `%LOCALAPPDATA%\Programs\FabricMirror`:
 
 ```powershell
-.\target\release\FabricMirror.exe --list-devices
-.\target\release\FabricMirror.exe --diagnose
-.\target\release\FabricMirror.exe --check-driver
+.\FabricMirror.exe --list-devices
+.\FabricMirror.exe --diagnose
+.\FabricMirror.exe --check-driver
 ```
 
-- **No device found.** Unlock it, try a USB data cable and a different port, then run diagnostics again.
-- **Trust required.** Open **USB setup**, complete Apple pairing, then reconnect the device if needed.
-- **USB setup required.** FabricMirror can detect the device, but a suitable Dock driver is still needed. The source build includes no driver binaries or signed device packages.
-- **USB driver blocked.** Open **USB setup** to restore the normal Apple USB connection when a compatible recovery driver is available.
-- **Video setup times out.** Close other apps using the device, reconnect and try again. Open an issue with the exact error if it persists.
+- **No device found:** Unlock the iPhone/iPad, confirm the USB-C or Lightning cable supports data (not charging-only), and try a direct motherboard/laptop USB port.
+- **Trust required / Apple Devices didn't finish:** Open **USB setup (`F2`)** or launch **Apple Devices**, confirm the device appears and is trusted on its screen, then close Apple Devices and return to FabricMirror.
+- **Mirroring doesn't start with Developer Mode on:** On the iPhone/iPad, open **Settings → Privacy & Security → Developer Mode**, turn it **off**, restart the device, and reconnect.
+- **USB driver blocked (e.g. strict Windows 11 Memory Integrity / WDAC):** Press **F2** (or run `.\FabricMirror.exe --restore-apple-driver`) to restore the standard Apple USB driver immediately. See [Windows driver signing](docs/driver-signing.md) for details on strict HVCI/Code Integrity policies during testing.
+- **Multiple Apple devices attached:** Use **Choose device** in the app (or `--device <port>` from `--list-devices`) to select one unit at a time.
 
-In bug reports, include the Windows build, iOS or iPadOS version, USB product ID and the exact error. Review any attached output for usernames, paths, serial numbers and credentials. Keep pairing files, private certificates, packet captures and recordings off public issues.
+---
+
+## Owner build and packaging
+
+Source compilation and distribution builds are reserved for the maintainer (`fabricnp`) on Windows 10/11 x64 with [Git for Windows](https://git-scm.com/download/win), [Visual Studio C++ Build Tools](https://visualstudio.microsoft.com/visual-cpp-build-tools/) (Desktop development with C++ + Windows 10/11 SDK), the [64-bit Rust MSVC toolchain](https://rustup.rs/), and [NASM](https://www.nasm.us/):
+
+```powershell
+cargo test --locked
+cargo build --release --locked
+.\packaging\New-FabricMirrorTestingBundle.ps1 -BuildApp
+```
+
+- Output artifacts are generated under `dist\testing-windows-x64\`:
+  - `FabricMirror-v0.1.0-windows-x64-testing-installer.zip` (containing `FabricMirror-Setup-x64.exe`, `START-HERE.txt`, and `LICENSE`)
+  - `FabricMirror-testing-windows-x64.zip` (portable ZIP with `Setup-Local-Test-Driver.cmd`)
+  - `SHA256SUMS.txt`
+- For production Microsoft Partner Center signed builds after testing, see [docs/driver-signing.md](docs/driver-signing.md).
+
+---
 
 ## How it works
 
-The Rust app discovers Apple mobile devices over USB and uses the computer’s existing Apple pairing record to establish a trusted session with the selected device. The Dock driver provides access to the device’s capture interface. FabricMirror receives H.264 video and PCM audio over USB, feeds the video to its decoder and renders it in a native Windows window. The Windows path uses Media Foundation and Direct3D when available and plays audio through WASAPI.
+FabricMirror discovers Apple mobile USB devices (`VID 0x05AC`), uses the machine's Apple Lockdown pairing record to open a trusted TLS/Lockdown session, switches the device to its Dock/Valeria video configuration using standalone `libusb0.sys` (`libusb-win32 1.4.0.2`), decodes H.264 video (`openh264` / Windows display pipeline) into a capture-ready native window, and outputs LPCM audio through Windows WASAPI.
 
-The app uses the USB port and device identity to keep the selected unit separate from the other connected devices. Windows matches driver packages by hardware ID. A driver package can cover multiple units that share the same USB product ID. Coverage across all iPhone and iPad models and OS versions has yet to be verified.
-
-## Help with Windows driver signing
-
-We’re looking for a publisher enrolled in Microsoft’s Windows Hardware Developer Program to review the Dock driver packages, help with Windows HLK testing and submit them to Microsoft for signing. The app can already reuse a compatible Windows-trusted driver. A self-contained clean-PC installer needs Microsoft-signed catalogs covering the exact USB product IDs and driver files.
-
-Making the source public can help attract a signing partner. Microsoft requires the publisher to enroll in its hardware program and register a valid EV certificate. [Signing status and contributor details](docs/driver-signing.md)
+---
 
 ## License
 
-FabricMirror’s original code and documentation are available under the [MIT License](LICENSE). The FabricMirror name and logo are reserved for official project branding.
+**Copyright (c) 2026 Bibek Mishra (fabricnp). All rights reserved.**
 
-Third-party components retain their own licenses. The libusb-win32-derived INF template retains its GNU LGPL terms and [upstream license notices](third-party/libusb-win32). Dependency versions are recorded in `Cargo.lock`.
+FabricMirror's original source code, documentation, installer, packaging scripts, and branding (`FabricMirror` name and logo) are proprietary—**not open source and not MIT**. Only the copyright holder may use, copy, modify, compile, or distribute this software. Anyone else wishing to test, use, modify, or redistribute any part of FabricMirror must obtain prior written permission from the maintainer (`bibekmishra974@gmail.com`). See [LICENSE](LICENSE) for full terms.
+
+Third-party open-source dependencies remain governed by their own licenses, included in the repository and packaged distributions:
+- **libusb 1.0.27 (`libusb1-sys`):** GNU LGPL v2.1 (`Source/libusb1-sys-0.7.0.crate`, `ThirdPartyNotices/`).
+- **libusb-win32 1.4.0.2:** GNU LGPL / GPL ([third-party/libusb-win32](third-party/libusb-win32), bundled in `Licenses/libusb-win32/`).
+- **libwdi v1.5.1:** GNU LGPL v3 / GPL v3 ([third-party/libwdi](third-party/libwdi), bundled in `Licenses/libwdi/`).
+- **Rust crate dependencies:** Listed in `Cargo.lock` and `ThirdPartyNotices/`.
